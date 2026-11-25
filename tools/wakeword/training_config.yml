@@ -1,0 +1,56 @@
+# Config para notebooks/automatic_model_training.ipynb (openWakeWord v0.5.x).
+# Ajuste os caminhos para onde os dados estiverem no Colab.
+
+model_name: "ei_camera"
+target_phrase:
+  - "ei câmera"
+
+# Positivos gerados por generate_positives.py + gravações reais.
+positive_train_dirs:
+  - "data/positive"
+  - "data/positive_real/train"
+positive_test_dirs:
+  - "data/positive_real/val"
+
+# Frases parecidas que NÃO devem disparar (negativos adversariais, gerados também com Piper pt-BR).
+custom_negative_phrases:
+  - "câmera"
+  - "ei"
+  - "e aí cara"
+  - "essa câmera"
+  - "a câmera"
+  - "ei camila"
+  - "câmara"
+  - "ei cadê"
+
+n_samples: 3000
+n_samples_val: 600
+
+# Aumento de dados: reverberação e ruído de fundo (baixados no notebook).
+augmentation_batch_size: 16
+augmentation_rounds: 1
+rir_paths:
+  - "./mit_rirs"
+background_paths:
+  - "./audioset_16k"
+  - "./fma"
+background_paths_duplication_rate:
+  - 1
+
+# Features negativas pré-computadas (ACAV100M) e validação de falsos positivos.
+feature_data_files:
+  ACAV100M_sample: "./openwakeword_features_ACAV100M_2000_hrs_16bit.npy"
+false_positive_validation_data_path: "./validation_set_features.npy"
+
+batch_n_per_class:
+  ACAV100M_sample: 1024
+  adversarial_negative: 50
+  positive: 50
+
+model_type: "dnn"
+layer_size: 32
+steps: 50000
+max_negative_weight: 1500
+target_false_positives_per_hour: 0.2
+
+output_dir: "./out"

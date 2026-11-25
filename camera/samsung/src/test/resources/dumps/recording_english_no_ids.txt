@@ -1,0 +1,4 @@
+# SINTÉTICO — câmera em inglês e ids trocados por uma atualização: só o fallback por texto funciona
+# id | class | text | desc | clickable | visible | bounds
+com.sec.android.app.camera:id/new_btn_a | android.widget.ImageButton |  | Pause recording | true | true | 200,1980,360,2140
+com.sec.android.app.camera:id/new_btn_b | android.widget.ImageButton |  | Stop recording | true | true | 440,1980,640,2180

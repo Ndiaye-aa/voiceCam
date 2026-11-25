@@ -1,0 +1,5 @@
+# SINTÉTICO — substituir pelo dump real do E2
+# id | class | text | desc | clickable | visible | bounds
+com.sec.android.app.camera:id/preview | android.view.View |  | Pré-visualização | false | true | 0,0,1080,2340
+com.sec.android.app.camera:id/shutter_button | android.widget.ImageButton |  | Tirar foto | true | true | 440,1980,640,2180
+com.sec.android.app.camera:id/mode_photo | android.widget.TextView | FOTO |  | true | true | 300,1850,420,1900

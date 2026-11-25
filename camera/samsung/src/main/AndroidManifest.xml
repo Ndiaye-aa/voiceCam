@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Android 11+: necessário para resolver/abrir a câmera Samsung por pacote. -->
+    <queries>
+        <package android:name="com.sec.android.app.camera" />
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAMERA" />
+        </intent>
+    </queries>
+</manifest>

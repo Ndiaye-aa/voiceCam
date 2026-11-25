@@ -1,0 +1,13 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+captures/
+# Modelos baixados por tools/fetch-models.sh (binários grandes, fora do git)
+audio/src/main/assets/models/
+tools/wakeword/out/
+tools/wakeword/data/
+tools/wakeword/.piper-voices/
+tools/wakeword/.venv/

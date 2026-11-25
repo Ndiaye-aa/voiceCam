@@ -1,0 +1,6 @@
+# SINTÉTICO — substituir pelo dump real do E2
+# id | class | text | desc | clickable | visible | bounds
+com.sec.android.app.camera:id/preview | android.view.View |  | Pré-visualização | false | true | 0,0,1080,2340
+com.sec.android.app.camera:id/recording_time | android.widget.TextView | 00:12 |  | false | true | 480,120,600,170
+com.sec.android.app.camera:id/pause_button | android.widget.ImageButton |  | Pausar gravação | true | true | 200,1980,360,2140
+com.sec.android.app.camera:id/stop_button | android.widget.ImageButton |  | Parar gravação | true | true | 440,1980,640,2180

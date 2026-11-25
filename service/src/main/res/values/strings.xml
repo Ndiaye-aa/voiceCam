@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_label">VoiceCam — controle da câmera</string>
+    <string name="accessibility_description">Abre a câmera Samsung e aciona gravar, pausar, continuar e parar quando você fala os comandos. Também lê a tela da câmera para saber se ela está gravando. Nada sai do aparelho.</string>
+    <string name="channel_listening">Escuta de comandos</string>
+    <string name="channel_problems">Problemas</string>
+</resources>
