@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * Ports do domínio (SDD, seção 10). O domínio só conhece estas interfaces,
- * nunca Android, Vosk, Shizuku ou Samsung.
+ * nunca Android, Vosk ou Samsung.
  */
 
 /** Estágio 1: palavra de ativação. Recebe quadros PCM16 de 80 ms (1280 amostras a 16 kHz). */
@@ -27,15 +27,6 @@ interface CameraController {
 
 interface CameraStateObserver {
     val state: Flow<ObservedCameraState>
-}
-
-interface CameraMicGate {
-    /** Desativa o microfone da câmera. Grava a marca "restauração pendente" ANTES de alterar. */
-    suspend fun mute(): Result<Unit>
-    /** Restaura o modo original salvo e apaga a marca pendente. */
-    suspend fun restore(): Result<Unit>
-    /** Restaura se houver marca pendente (ex.: após travamento). */
-    suspend fun restoreIfPending()
 }
 
 /** Vibração ou flash. */

@@ -24,7 +24,6 @@ dependencies {
     api(project(":core:app"))
     api(project(":audio"))
     api(project(":camera:samsung"))
-    api(project(":system:shizuku"))
     implementation(libs.coroutines.android)
     implementation(libs.androidx.core)
     testImplementation(libs.kotlin.test)

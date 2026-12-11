@@ -1,25 +1,28 @@
 # VoiceCam
 
 Controla a gravação de vídeo da câmera nativa do Galaxy S25 por comando de voz, 100% offline.
-Uso pessoal, sem Google Play. Arquitetura e decisões: `SDD — VoiceCam ….pdf`.
+Uso pessoal, sem Google Play. Arquitetura e decisões: `SDD — VoiceCam ….pdf`, atualizado pelo
+[ADR-009](docs/adr-009-camera-com-microfone.md) (a câmera grava com o próprio microfone; sem Shizuku).
 
 ```
 "ei câmera" + "iniciar gravação" | "pausar gravação" | "continuar gravação" | "parar gravação"
 ```
 
+O vídeo sai **com áudio**. Os comandos falados ficam audíveis nele.
+
 ## Estado
 
 | Fase | Situação |
 |---|---|
-| 0 — Spike (E1, E2, E3, E4, E5, E8) | **pendente**: roteiro em `docs/spike-results.md` |
+| 0 — Spike | E1 feito no S25 FE (2026-11-24) e levou ao ADR-009; E2, E4, E5, E8 pendentes: `docs/spike-results.md` |
 | 1 — Esqueleto multi-módulo, CI | feito |
 | M1 — Domínio (máquina de estados, controlador) | feito, com testes |
 | M2a — Modelo da palavra de ativação | ferramentas em `tools/wakeword`; treino pendente (fallback Vosk ativo) |
-| M2b — Pipeline de voz | feito; validar no aparelho (E4/E5) |
-| M3 — Câmera Samsung | feito com seletores **candidatos**; confirmar ids no E2 |
-| M4 — Microfone da câmera via Shizuku | feito, com testes; validar no E1/E3 |
+| M2b — Pipeline de voz | feito; reconhecimento confirmado no S25 FE; medir no E4/E5 |
+| M3 — Câmera Samsung | seletores **candidatos**: leitura de estado confirmada no S25 FE; cliques e pausa no E2 |
+| M4 — Microfone da câmera via Shizuku | **removido** (ADR-009) |
 | M5 — Configuração e diagnóstico | feito |
-| M6 — Áudio (fase 2) | fora do MVP (questão aberta 6 do SDD) |
+| M6 — Áudio no vídeo | já incluso desde o ADR-009 |
 
 ## Módulos
 
@@ -29,7 +32,6 @@ Uso pessoal, sem Google Play. Arquitetura e decisões: `SDD — VoiceCam ….pdf
 | `:core:app` | `RecordingController`, `VoiceCommandPipeline` (2 estágios) | domínio |
 | `:audio` | `AudioPipeline`, openWakeWord (ONNX), Vosk | domínio, core:app |
 | `:camera:samsung` | `SamsungSelectors`, controlador e observador por acessibilidade | domínio |
-| `:system:shizuku` | `AppOpsCameraMicGate`, `PrivilegedShellService` (UserService) | domínio, Shizuku |
 | `:service` | Foreground Service de microfone, AccessibilityService, notificações, log | adapters |
 | `:app` | grafo de dependências, tela de diagnóstico | todos |
 
@@ -46,13 +48,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Configuração no S25 (uma vez)
 
-1. Instalar o [Shizuku](https://shizuku.rikka.app/) e iniciá-lo pela depuração sem fio.
-2. Abrir o VoiceCam e seguir o checklist: microfone, notificações, acessibilidade, permissão do Shizuku,
-   bateria "Sem restrições".
-3. Na câmera Samsung, desligar o comando de voz próprio dela (para dois sistemas não ouvirem ao mesmo tempo).
-4. Tocar em **Iniciar escuta** (precisa ser com o app aberto: regra do Android 14+).
+1. Abrir o VoiceCam e seguir o checklist: microfone, notificações, acessibilidade, bateria "Sem restrições".
+2. **Obrigatório:** na câmera Samsung, desligar o comando de voz dela (Configurações > Métodos de disparo).
+   A câmera grava com o microfone e ouviria os mesmos comandos. Só dá para desligar fora de ligações.
+3. Tocar em **Iniciar escuta** (precisa ser com o app aberto: regra do Android 14+).
 
-Após reiniciar o celular: iniciar o Shizuku de novo e abrir o app (aparece uma notificação lembrando).
+Após reiniciar o celular: abrir o app e tocar em **Iniciar escuta** (aparece uma notificação lembrando).
 
 ## Retorno por vibração
 
@@ -61,17 +62,15 @@ Após reiniciar o celular: iniciar o Shizuku de novo e abrir o app (aparece uma 
 | · (curto) | palavra de ativação ouvida; janela de 3 s aberta |
 | ·· | comando aceito |
 | — (longo) | comando inválido para o estado atual |
-| — — — | falha (câmera, Shizuku, microfone) |
+| — — — | falha (câmera, microfone) |
 
-## Garantia de segurança (RNF05)
+## Garantias
 
-O microfone da câmera nunca pode ficar desativado por acidente:
-
-- a marca "restauração pendente" (com o modo **original** do usuário) é gravada com `commit()` antes do `appops set`;
-- todo caminho de saída do domínio passa por uma única função de compensação; um teste explora
-  exaustivamente sequências de eventos e verifica que todas terminam com o microfone restaurado;
-- ao abrir o app ou o serviço, `restoreIfPending()` desfaz qualquer travamento anterior;
-- se o Shizuku estiver fora, a restauração é refeita sozinha quando ele voltar;
-- o diagnóstico tem "Restaurar microfone da câmera agora" e a notificação persistente tem a mesma ação.
+- **A máquina nunca fica presa.** Todo caminho de saída (parada, câmera fechada, falha, tempo limite) passa por
+  uma única função que volta para Espera; um teste explora exaustivamente sequências de eventos e verifica que
+  todas terminam em Espera.
+- **Aviso se o sistema silenciar a escuta.** O VoiceCam depende de o Android não silenciá-lo enquanto a câmera
+  grava (verdade no S25 FE / Android 17). Se `isClientSilenced` ficar `true` (outra versão do Android, uma ligação),
+  o app vibra erro e mostra "VoiceCam não está ouvindo" até voltar ao normal.
 
 Roteiro manual: `docs/recovery-checklist.md`.

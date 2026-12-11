@@ -21,7 +21,6 @@ include(
     ":core:app",
     ":audio",
     ":camera:samsung",
-    ":system:shizuku",
     ":service",
     ":app",
 )

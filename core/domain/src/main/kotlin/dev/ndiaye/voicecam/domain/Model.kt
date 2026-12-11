@@ -31,19 +31,20 @@ enum class FeedbackKind {
     ACCEPTED,
     /** Comando inválido para o estado atual. */
     REJECTED,
-    /** Falha ao executar (câmera, microfone, Shizuku). */
+    /** Falha ao executar (câmera, microfone). */
     ERROR,
 }
 
 /** Problemas que precisam de aviso persistente (notificação), não só de uma vibração. */
 enum class Problem {
-    /** O microfone da câmera continua desativado; restauração pendente. RNF05. */
-    CAMERA_MIC_STILL_MUTED,
-    /** Shizuku indisponível: não dá para iniciar. */
-    MIC_GATE_UNAVAILABLE,
+    /**
+     * O sistema está entregando silêncio ao VoiceCam (`isClientSilenced`): os comandos não serão ouvidos.
+     * No S25 FE / Android 17 isso não acontece com a câmera gravando (ADR-009), mas outra versão pode mudar.
+     */
+    VOICE_SILENCED,
     /** Botão não encontrado nem por id, texto ou coordenada. */
     CAMERA_BUTTON_NOT_FOUND,
-    /** A câmera não ficou pronta dentro do tempo limite. */
+    /** A câmera não começou a gravar dentro do tempo limite; a tentativa foi cancelada. */
     CAMERA_OPEN_TIMEOUT,
     /** A gravação atingiu o tempo máximo configurado e foi parada. */
     RECORDING_TIME_LIMIT,
