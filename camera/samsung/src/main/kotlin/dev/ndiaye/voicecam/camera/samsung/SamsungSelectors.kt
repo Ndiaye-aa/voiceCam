@@ -6,16 +6,22 @@ import dev.ndiaye.voicecam.domain.CameraButton
  * ÚNICO lugar com ids e regras de leitura da câmera Samsung (SDD, seção 6).
  * É a parte que quebra quando a Samsung atualiza a câmera.
  *
- * ⚠️ Os ids abaixo são CANDIDATOS e precisam ser confirmados no experimento E2 (Remote Test Lab / S25):
- *    gere um dump pela tela de diagnóstico ("Salvar árvore da câmera"), confira os ids reais e atualize
- *    esta lista e os arquivos em `src/test/resources/dumps/`. Ids têm prioridade sobre textos, porque os
- *    textos mudam com o idioma do sistema.
+ * Ids e textos REAIS, tirados dos dumps do E2 (`src/test/resources/dumps/`, 2026-12-11). Ids têm prioridade
+ * sobre textos, porque os textos mudam com o idioma do sistema — mas dois botões da Samsung não têm id próprio:
+ *
+ * - **Gravar**: o botão central (`center_button_container`) é o MESMO no modo foto e no modo vídeo; só a
+ *   descrição muda ("Tirar foto" × "Iniciar gravação"). Por isso gravar é reconhecido só pelo texto: um id
+ *   aqui faria "iniciar gravação" tirar uma foto com a câmera no modo foto.
+ * - **Pausar / Retomar**: um único `pause_button`, com a descrição "Pausar" ou "Retomar". O id serve para
+ *   pausar; retomar é reconhecido pelo texto. A leitura pausado × gravando depende do idioma (pt/en cobertos).
+ *
+ * Quando a Samsung atualizar a câmera: novos dumps pela tela de diagnóstico, diff com os atuais, ajuste aqui.
  */
 object SamsungSelectors {
     const val CAMERA_PACKAGE = "com.sec.android.app.camera"
 
-    /** Versão da One UI / câmera em que estes seletores foram validados (preencher após o E2). */
-    const val VALIDATED_ON = "não validado (aguardando E2)"
+    /** Versão da One UI / câmera em que estes seletores foram validados. */
+    const val VALIDATED_ON = "S25 FE (SM-S731B), Android 17 / One UI 9, câmera 17.0.00.76 — 2026-12-11"
 
     data class Selector(
         /** Ids de recurso completos ou só o nome (o prefixo do pacote é acrescentado). */
@@ -30,26 +36,28 @@ object SamsungSelectors {
     )
 
     val buttons: Map<CameraButton, Selector> = mapOf(
+        // Sem id de propósito: ver o KDoc (o id do botão central é o mesmo do "Tirar foto").
         CameraButton.RECORD to Selector(
-            ids = listOf("recording_button", "shutter_button_video", "video_shutter_button", "center_button"),
-            labels = listOf("gravar video", "iniciar gravacao", "record video", "start recording", "gravar"),
+            ids = emptyList(),
+            labels = listOf("iniciar gravacao", "gravar video", "start recording", "record video"),
         ),
         CameraButton.PAUSE to Selector(
-            ids = listOf("pause_button", "recording_pause_button"),
+            ids = listOf("pause_button"),
             labels = listOf("pausar gravacao", "pausar", "pause recording", "pause"),
         ),
+        // Mesmo nó do pausar (`pause_button`), reconhecido pela descrição "Retomar".
         CameraButton.RESUME to Selector(
-            ids = listOf("resume_button", "recording_resume_button"),
+            ids = emptyList(),
             labels = listOf("retomar gravacao", "continuar gravacao", "retomar", "resume recording", "resume"),
         ),
         CameraButton.STOP to Selector(
-            ids = listOf("stop_button", "recording_stop_button"),
+            ids = listOf("stop_button"),
             labels = listOf("parar gravacao", "parar", "stop recording", "stop"),
         ),
     )
 
-    /** Cronômetro de gravação: reforça a leitura de "gravando/pausado". */
-    val recordingTimerIds = listOf("recording_time", "recording_timer", "rec_time")
+    /** Cronômetro de gravação: reforça a leitura de "gravando/pausado". Texto "00:00:01". */
+    val recordingTimerIds = listOf("recording_time")
     val recordingTimerPattern = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
 
     fun fullId(id: String): String = if (':' in id) id else "$CAMERA_PACKAGE:id/$id"

@@ -7,7 +7,6 @@ androidx-appcompat = "1.7.0"
 vosk = "0.3.47"
 jna = "5.13.0"
 onnxruntime = "1.20.0"
-shizuku = "13.1.5"
 junit = "4.13.2"
 
 [libraries]
@@ -19,8 +18,6 @@ androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "a
 vosk = { module = "com.alphacephei:vosk-android", version.ref = "vosk" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
-shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
-shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 

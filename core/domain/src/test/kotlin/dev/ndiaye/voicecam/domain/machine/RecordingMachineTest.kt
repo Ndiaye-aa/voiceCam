@@ -42,10 +42,12 @@ class RecordingMachineTest {
 
     private fun step(s: MachineState, e: Event) = machine.reduce(s, e)
 
+    private val cancelAll = TimerKind.entries.map { Effect.CancelTimer(it) }
+
     // Estados prontos, montados pelo caminho feliz (garante que são alcançáveis).
     private fun recording(): MachineState = run(
         MachineState(),
-        cmd(START), Event.MicMuted, Event.CameraObserved(VIDEO_IDLE),
+        cmd(START), Event.CameraObserved(VIDEO_IDLE),
         Event.PressResult(CameraButton.RECORD, true), Event.CameraObserved(RECORDING),
     ).first
 
@@ -62,20 +64,14 @@ class RecordingMachineTest {
         step(s, cmd(START)).let {
             s = it.state
             assertEquals(RecState.OPENING_CAMERA, s.rec)
-            assertEquals(MicStatus.MUTING, s.mic)
             assertEquals(
                 listOf(
                     Effect.Signal(FeedbackKind.ACCEPTED),
-                    Effect.MuteMic,
                     Effect.StartTimer(TimerKind.OPEN_CAMERA, config.openTimeoutMs),
+                    Effect.OpenCamera,
                 ),
                 it.effects,
             )
-        }
-        // microfone desativado ANTES de abrir a câmera
-        step(s, Event.MicMuted).let {
-            s = it.state
-            assertEquals(listOf(Effect.OpenCamera), it.effects)
         }
         step(s, Event.CameraObserved(VIDEO_IDLE)).let {
             s = it.state
@@ -108,28 +104,31 @@ class RecordingMachineTest {
             assertEquals(RecState.SAVING, s.rec)
             assertTrue(Effect.StartTimer(TimerKind.SAVE_TIMEOUT, config.saveTimeoutMs) in it.effects)
         }
-        // microfone só é restaurado depois que o arquivo foi salvo
         step(s, Event.CameraObserved(VIDEO_IDLE)).let {
             s = it.state
-            assertFalse(Effect.RestoreMic in it.effects)
-            assertTrue(Effect.StartTimer(TimerKind.SAVE_SETTLE, config.saveSettleMs) in it.effects)
+            assertEquals(cancelAll, it.effects)
         }
-        step(s, Event.TimerFired(TimerKind.SAVE_SETTLE)).let {
-            s = it.state
-            assertTrue(Effect.RestoreMic in it.effects)
-            assertEquals(MicStatus.RESTORING, s.mic)
-        }
-        s = step(s, Event.MicRestored).state
-        assertEquals(MachineState(rec = RecState.IDLE, mic = MicStatus.UNMUTED, observed = VIDEO_IDLE, lastCommandAtMillis = s.lastCommandAtMillis), s)
+        assertEquals(MachineState(rec = RecState.IDLE, observed = VIDEO_IDLE, lastCommandAtMillis = s.lastCommandAtMillis), s)
     }
 
     @Test
     fun `iniciar com a camera ja aberta no modo video grava direto`() {
-        val s0 = MachineState(observed = VIDEO_IDLE)
-        val (s, effects) = run(s0, cmd(START), Event.MicMuted)
+        val (s, effects) = run(MachineState(observed = VIDEO_IDLE), cmd(START))
         assertTrue(Effect.Press(CameraButton.RECORD) in effects)
         assertFalse(Effect.OpenCamera in effects)
         assertTrue(s.recordPressed)
+    }
+
+    @Test
+    fun `iniciar com a camera fechada abre a camera e, ao ficar pronta, clica em gravar uma vez so`() {
+        val (s, effects) = run(
+            MachineState(), cmd(START),
+            Event.CameraObserved(UNKNOWN), Event.CameraObserved(VIDEO_IDLE),
+            Event.CameraObserved(UNKNOWN), Event.CameraObserved(VIDEO_IDLE),
+        )
+        assertEquals(1, effects.count { it == Effect.OpenCamera })
+        assertEquals(1, effects.count { it == Effect.Press(CameraButton.RECORD) }, "a tela oscilando não repete o clique")
+        assertEquals(RecState.OPENING_CAMERA, s.rec)
     }
 
     // ------------------------------------------- tabela comando x estado (seção 2)
@@ -150,7 +149,6 @@ class RecordingMachineTest {
                 val tr = step(before, cmd(c))
                 assertEquals(rejected, tr.effects, "${before.rec} + $c")
                 assertEquals(before.rec, tr.state.rec, "${before.rec} + $c não muda o estado")
-                assertEquals(before.mic, tr.state.mic)
             }
         }
     }
@@ -189,41 +187,24 @@ class RecordingMachineTest {
 
     @Test
     fun `debounce vale entre comandos diferentes`() {
-        val s1 = run(recording()).first
-        val first = step(s1, Event.Command(PAUSE, 100_000)).state
+        val first = step(recording(), Event.Command(PAUSE, 100_000)).state
         assertEquals(emptyList(), step(first, Event.Command(STOP, 100_500)).effects)
     }
 
     // --------------------------------------------------- falhas e recuperação (seção 9)
 
     @Test
-    fun `shizuku parado antes de iniciar - nao inicia e avisa`() {
-        val (s, effects) = run(MachineState(), cmd(START), Event.MicMuteFailed)
-        assertEquals(RecState.IDLE, s.rec)
-        assertEquals(MicStatus.UNMUTED, s.mic)
-        assertTrue(Effect.Signal(FeedbackKind.ERROR) in effects)
-        assertTrue(Effect.Report(Problem.MIC_GATE_UNAVAILABLE) in effects)
-        assertFalse(Effect.OpenCamera in effects)
-    }
-
-    @Test
-    fun `usuario fecha a camera na mao durante a gravacao - restaura e volta para espera`() {
+    fun `usuario fecha a camera na mao durante a gravacao - volta para espera`() {
         for (s0 in listOf(recording(), paused())) {
-            var (s, effects) = run(s0, Event.CameraObserved(CLOSED))
-            assertEquals(RecState.SAVING, s.rec)
-            assertTrue(Effect.CancelTimer(TimerKind.MAX_RECORDING) in effects)
-            val tr = step(s, Event.TimerFired(TimerKind.SAVE_SETTLE))
-            assertTrue(Effect.RestoreMic in tr.effects)
-            s = step(tr.state, Event.MicRestored).state
-            assertEquals(RecState.IDLE, s.rec)
-            assertEquals(MicStatus.UNMUTED, s.mic)
+            val tr = step(s0, Event.CameraObserved(CLOSED))
+            assertEquals(RecState.IDLE, tr.state.rec)
+            assertEquals(cancelAll, tr.effects)
         }
     }
 
     @Test
-    fun `usuario para na tela da camera - reconcilia e restaura`() {
-        val (s, _) = run(recording(), Event.CameraObserved(VIDEO_IDLE), Event.TimerFired(TimerKind.SAVE_SETTLE))
-        assertEquals(MicStatus.RESTORING, s.mic)
+    fun `usuario para na tela da camera - volta para espera`() {
+        assertEquals(RecState.IDLE, step(recording(), Event.CameraObserved(VIDEO_IDLE)).state.rec)
     }
 
     @Test
@@ -243,45 +224,38 @@ class RecordingMachineTest {
         val (s, effects) = run(recording(), Event.TimerFired(TimerKind.MAX_RECORDING))
         assertTrue(Effect.Press(CameraButton.STOP) in effects)
         assertTrue(Effect.Report(Problem.RECORDING_TIME_LIMIT) in effects)
-        val (end, _) = run(
-            s,
-            Event.PressResult(CameraButton.STOP, true),
-            Event.CameraObserved(VIDEO_IDLE),
-            Event.TimerFired(TimerKind.SAVE_SETTLE),
-            Event.MicRestored,
-        )
+        val (end, _) = run(s, Event.PressResult(CameraButton.STOP, true), Event.CameraObserved(VIDEO_IDLE))
         assertEquals(RecState.IDLE, end.rec)
     }
 
     @Test
-    fun `camera nao fica pronta no tempo - restaura e avisa`() {
-        val (s, effects) = run(MachineState(), cmd(START), Event.MicMuted, Event.TimerFired(TimerKind.OPEN_CAMERA))
-        assertEquals(RecState.SAVING, s.rec)
-        assertEquals(MicStatus.RESTORING, s.mic)
-        assertTrue(Effect.RestoreMic in effects)
+    fun `camera nao fica pronta no tempo - cancela e avisa`() {
+        val (s, effects) = run(MachineState(), cmd(START), Event.TimerFired(TimerKind.OPEN_CAMERA))
+        assertEquals(RecState.IDLE, s.rec)
+        assertTrue(Effect.Signal(FeedbackKind.ERROR) in effects)
         assertTrue(Effect.Report(Problem.CAMERA_OPEN_TIMEOUT) in effects)
-        assertEquals(RecState.IDLE, step(s, Event.MicRestored).state.rec)
+        assertFalse(Effect.Press(CameraButton.STOP) in effects, "nada foi gravado: não há o que parar")
     }
 
     @Test
     fun `tempo limite de abertura depois de clicar em gravar tambem tenta parar`() {
-        val (_, effects) = run(
-            MachineState(), cmd(START), Event.MicMuted, Event.CameraObserved(VIDEO_IDLE),
+        val (s, effects) = run(
+            MachineState(), cmd(START), Event.CameraObserved(VIDEO_IDLE),
             Event.TimerFired(TimerKind.OPEN_CAMERA),
         )
         assertTrue(Effect.Press(CameraButton.STOP) in effects)
-        assertTrue(Effect.RestoreMic in effects)
+        assertEquals(RecState.IDLE, s.rec)
     }
 
     @Test
-    fun `botao de gravar nao encontrado - aborta e restaura`() {
+    fun `botao de gravar nao encontrado - aborta e avisa`() {
         val (s, effects) = run(
-            MachineState(), cmd(START), Event.MicMuted, Event.CameraObserved(VIDEO_IDLE),
+            MachineState(), cmd(START), Event.CameraObserved(VIDEO_IDLE),
             Event.PressResult(CameraButton.RECORD, false),
         )
         assertTrue(Effect.Report(Problem.CAMERA_BUTTON_NOT_FOUND) in effects)
-        assertTrue(Effect.RestoreMic in effects)
-        assertEquals(RecState.SAVING, s.rec)
+        assertTrue(Effect.Signal(FeedbackKind.ERROR) in effects)
+        assertEquals(RecState.IDLE, s.rec)
     }
 
     @Test
@@ -289,54 +263,35 @@ class RecordingMachineTest {
         val (s, effects) = run(recording(), cmd(PAUSE), Event.PressResult(CameraButton.PAUSE, false))
         assertEquals(RecState.RECORDING, s.rec)
         assertTrue(Effect.Signal(FeedbackKind.ERROR) in effects)
-        assertFalse(Effect.RestoreMic in effects)
     }
 
     @Test
-    fun `parar enquanto ainda desativa o microfone - compensa quando a desativacao termina`() {
+    fun `parar enquanto a camera abre, antes de clicar em gravar, so cancela`() {
         val (s, effects) = run(MachineState(), cmd(START), cmd(STOP))
-        assertEquals(RecState.SAVING, s.rec)
-        assertEquals(MicStatus.MUTING, s.mic)
-        assertFalse(Effect.RestoreMic in effects)
-
-        val tr = step(s, Event.MicMuted)
-        assertEquals(listOf(Effect.RestoreMic), tr.effects, "não abre a câmera; só compensa")
-        assertEquals(RecState.IDLE, step(tr.state, Event.MicRestored).state.rec)
-    }
-
-    @Test
-    fun `parar enquanto desativa e a desativacao falha - volta para espera sem restaurar`() {
-        val (s, effects) = run(MachineState(), cmd(START), cmd(STOP), Event.MicMuteFailed)
         assertEquals(RecState.IDLE, s.rec)
-        assertFalse(Effect.RestoreMic in effects)
+        assertFalse(Effect.Press(CameraButton.STOP) in effects)
+        // a câmera fica pronta depois: não começa a gravar sozinha
+        assertEquals(emptyList(), step(s, Event.CameraObserved(VIDEO_IDLE)).effects)
     }
 
     @Test
     fun `parar depois de clicar em gravar, antes da confirmacao, aperta parar`() {
         val (s, effects) = run(
-            MachineState(), cmd(START), Event.MicMuted, Event.CameraObserved(VIDEO_IDLE),
+            MachineState(), cmd(START), Event.CameraObserved(VIDEO_IDLE),
             cmd(STOP), Event.PressResult(CameraButton.STOP, true),
         )
         assertTrue(Effect.Press(CameraButton.STOP) in effects)
+        // a tela ainda mostra a câmera parada: não virá outra confirmação, então já volta para Espera
+        assertEquals(RecState.IDLE, s.rec)
+    }
+
+    @Test
+    fun `parar sem confirmacao da tela volta para espera no tempo limite de salvamento`() {
+        val s = saving()
         assertEquals(RecState.SAVING, s.rec)
-    }
-
-    @Test
-    fun `parar sem confirmacao da tela restaura no tempo limite de salvamento`() {
-        val (s, effects) = run(saving(), Event.TimerFired(TimerKind.SAVE_TIMEOUT))
-        assertTrue(Effect.RestoreMic in effects)
-        assertTrue(Effect.Signal(FeedbackKind.ERROR) in effects)
-        assertEquals(MicStatus.RESTORING, s.mic)
-    }
-
-    @Test
-    fun `falha ao restaurar avisa de forma persistente e libera o dominio`() {
-        val restoring = run(saving(), Event.TimerFired(TimerKind.SAVE_TIMEOUT)).first
-        val tr = step(restoring, Event.MicRestoreFailed)
+        val tr = step(s, Event.TimerFired(TimerKind.SAVE_TIMEOUT))
         assertEquals(RecState.IDLE, tr.state.rec)
-        assertTrue(Effect.Report(Problem.CAMERA_MIC_STILL_MUTED) in tr.effects)
-        // Restauração bem-sucedida depois limpa o aviso
-        assertTrue(Effect.ClearProblem(Problem.CAMERA_MIC_STILL_MUTED) in step(tr.state, Event.MicRestored).effects)
+        assertFalse(Effect.Signal(FeedbackKind.ERROR) in tr.effects)
     }
 
     @Test
@@ -347,37 +302,35 @@ class RecordingMachineTest {
         }
         val rec = recording()
         assertEquals(Transition(rec), step(rec, Event.TimerFired(TimerKind.OPEN_CAMERA)))
-        assertEquals(Transition(rec), step(rec, Event.TimerFired(TimerKind.SAVE_SETTLE)))
+        assertEquals(Transition(rec), step(rec, Event.TimerFired(TimerKind.SAVE_TIMEOUT)))
     }
 
     @Test
-    fun `restauracao so acontece uma vez mesmo com eventos duplicados`() {
-        val (s, effects) = run(
-            saving(),
-            Event.CameraObserved(VIDEO_IDLE),
-            Event.TimerFired(TimerKind.SAVE_SETTLE),
+    fun `confirmacoes duplicadas depois de salvar nao tem efeito`() {
+        val (s, _) = run(saving(), Event.CameraObserved(VIDEO_IDLE))
+        assertEquals(RecState.IDLE, s.rec)
+        val (end, effects) = run(
+            s,
             Event.CameraObserved(CLOSED),
-            Event.TimerFired(TimerKind.SAVE_SETTLE),
+            Event.PressResult(CameraButton.STOP, true),
             Event.TimerFired(TimerKind.SAVE_TIMEOUT),
         )
-        assertEquals(1, effects.count { it == Effect.RestoreMic })
-        assertEquals(MicStatus.RESTORING, s.mic)
+        assertEquals(RecState.IDLE, end.rec)
+        assertEquals(emptyList(), effects)
     }
 
-    // ------------------------------------------------------------- propriedade RNF05
+    // ------------------------------------------------------------- propriedade
 
     /**
-     * Exploração exaustiva limitada: a partir de Espera, qualquer sequência de até 6 eventos, seguida das
-     * "saídas" possíveis (câmera fechada + tempos limite + resultados do microfone), termina com o
-     * microfone restaurado ou com um RestoreMic pendente/aviso persistente. O microfone nunca fica
-     * desativado sem que o domínio esteja tentando restaurá-lo.
+     * Exploração exaustiva limitada: a partir de Espera, qualquer sequência de até 5 eventos, seguida das
+     * "saídas" possíveis (câmera fechada + tempos limite + clique em parar), sempre termina em Espera.
+     * Nenhuma combinação de comando, tela, clique e temporizador deixa a máquina presa.
      */
     @Test
-    fun `RNF05 - nenhuma sequencia deixa o microfone desativado sem restauracao`() {
+    fun `nenhuma sequencia de eventos deixa a maquina presa`() {
         val alphabet: List<Event> = buildList {
             VoiceCommand.entries.forEach { add(Event.Command(it, 0)) }
             ObservedCameraState.entries.forEach { add(Event.CameraObserved(it)) }
-            add(Event.MicMuted); add(Event.MicMuteFailed)
             CameraButton.entries.forEach { add(Event.PressResult(it, true)); add(Event.PressResult(it, false)) }
             TimerKind.entries.forEach { add(Event.TimerFired(it)) }
         }
@@ -387,25 +340,19 @@ class RecordingMachineTest {
             Event.TimerFired(TimerKind.OPEN_CAMERA),
             Event.TimerFired(TimerKind.MAX_RECORDING),
             Event.PressResult(CameraButton.STOP, true),
-            Event.TimerFired(TimerKind.SAVE_SETTLE),
             Event.TimerFired(TimerKind.SAVE_TIMEOUT),
         )
 
         var checked = 0
         fun explore(state: MachineState, depth: Int, clock: Long) {
-            // fecha: aplica drain, simulando mute/restore respondendo de verdade
             var s = state
             for (e in drain) s = machine.reduce(s, e).state
-            if (s.mic == MicStatus.MUTING) s = machine.reduce(s, Event.MicMuted).state
-            if (s.mic == MicStatus.RESTORING) s = machine.reduce(s, Event.MicRestored).state
-            assertEquals(MicStatus.UNMUTED, s.mic, "terminou desativado partindo de $state")
             assertEquals(RecState.IDLE, s.rec, "não voltou para Espera partindo de $state")
+            assertFalse(s.recordPressed, "clique pendente partindo de $state")
             checked++
             if (depth == 0) return
             for (e in alphabet) {
                 val ev = if (e is Event.Command) e.copy(atMillis = clock) else e
-                // Só entrega resultados de microfone coerentes com o que o domínio pediu.
-                if ((ev == Event.MicMuted || ev == Event.MicMuteFailed) && state.mic != MicStatus.MUTING) continue
                 explore(machine.reduce(state, ev).state, depth - 1, clock + 2_000)
             }
         }

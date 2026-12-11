@@ -40,6 +40,25 @@ class CameraScreenGoldenTest {
     }
 
     @Test
+    fun `cada comando clica no no real da camera Samsung`() {
+        fun id(n: ScreenNode?) = n?.id?.substringAfter(":id/")
+        val record = CameraScreen.find(dump("video_idle"), CameraButton.RECORD)
+        assertEquals("center_button_container", id(record))
+        assertEquals("Iniciar gravação", record?.desc)
+        assertEquals("pause_button", id(CameraScreen.find(dump("recording"), CameraButton.PAUSE)))
+        // pausar e retomar são o mesmo botão; retomar é achado pela descrição
+        val resume = CameraScreen.find(dump("paused"), CameraButton.RESUME)
+        assertEquals("pause_button", id(resume))
+        assertEquals("Retomar", resume?.desc)
+        assertEquals("stop_button", id(CameraScreen.find(dump("paused"), CameraButton.STOP)))
+    }
+
+    @Test
+    fun `gravando nao e confundido com pausado`() {
+        assertNull(CameraScreen.find(dump("recording"), CameraButton.RESUME), "gravando: o botão diz Pausar")
+    }
+
+    @Test
     fun `id tem prioridade sobre texto`() {
         val stop = CameraScreen.find(dump("recording"), CameraButton.STOP)!!
         assertEquals("com.sec.android.app.camera:id/stop_button", stop.id)

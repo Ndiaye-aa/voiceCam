@@ -11,3 +11,7 @@ tools/wakeword/out/
 tools/wakeword/data/
 tools/wakeword/.piper-voices/
 tools/wakeword/.venv/
+
+# Python
+__pycache__/
+*.pyc

@@ -35,5 +35,4 @@ dependencies {
     implementation(project(":service"))
     implementation(libs.androidx.core)
     implementation(libs.coroutines.android)
-    implementation(libs.shizuku.api)
 }

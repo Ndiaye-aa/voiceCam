@@ -10,6 +10,6 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      # Testes de JVM de todos os módulos (domínio, controlador, voz, câmera, Shizuku).
+      # Testes de JVM de todos os módulos (domínio, controlador, voz, câmera).
       # O APK não é montado aqui: os modelos de voz ficam fora do git.
-      - run: ./gradlew :core:domain:test :core:app:test :audio:testDebugUnitTest :camera:samsung:testDebugUnitTest :system:shizuku:testDebugUnitTest --console=plain
+      - run: ./gradlew :core:domain:test :core:app:test :audio:testDebugUnitTest :camera:samsung:testDebugUnitTest --console=plain

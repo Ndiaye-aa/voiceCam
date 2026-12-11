@@ -8,8 +8,6 @@ import dev.ndiaye.voicecam.camera.samsung.SamsungCameraController
 import dev.ndiaye.voicecam.camera.samsung.SamsungCameraStateObserver
 import dev.ndiaye.voicecam.domain.StatusFeedback
 import dev.ndiaye.voicecam.domain.machine.MachineState
-import dev.ndiaye.voicecam.system.shizuku.AppOpsCameraMicGate
-import dev.ndiaye.voicecam.system.shizuku.ShizukuShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -21,8 +19,6 @@ import kotlinx.coroutines.flow.update
 interface VoiceCamGraph {
     val appScope: CoroutineScope
     val settings: SettingsStore
-    val shizuku: ShizukuShell
-    val micGate: AppOpsCameraMicGate
     val cameraController: SamsungCameraController
     val cameraObserver: SamsungCameraStateObserver
     val feedback: StatusFeedback

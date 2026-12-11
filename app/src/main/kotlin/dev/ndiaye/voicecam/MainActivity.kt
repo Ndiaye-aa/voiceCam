@@ -47,13 +47,11 @@ class MainActivity : Activity() {
 
     private val graph by lazy { voiceCamGraph }
     private var ui = MainScope()
-    private var tick = 0
 
     private lateinit var checklist: LinearLayout
     private lateinit var listenButton: Button
     private lateinit var liveText: TextView
     private lateinit var eventsText: TextView
-    private lateinit var micModeText: TextView
     private lateinit var errorText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,11 +105,6 @@ class MainActivity : Activity() {
         eventsText = mono("")
         root += eventsText
 
-        root += section("Microfone da câmera")
-        micModeText = mono("")
-        root += micModeText
-        root += button("Restaurar microfone da câmera agora") { restoreNow() }
-
         root += section("Ferramentas")
         root += button("Salvar árvore da câmera em 5 s (E2)") { dumpTreeSoon() }
         root += button("Exportar log") { exportLog() }
@@ -145,7 +138,6 @@ class MainActivity : Activity() {
     private data class Check(val ok: Boolean?, val label: String, val actionLabel: String? = null, val action: (() -> Unit)? = null)
 
     private fun checks(): List<Check> {
-        val z = graph.shizuku.status.value
         val factory = graph.voiceFactory
         val pm = getSystemService(PowerManager::class.java)
         val cameraInstalled = runCatching { packageManager.getPackageInfo(SamsungSelectors.CAMERA_PACKAGE, 0) }.isSuccess
@@ -159,12 +151,6 @@ class MainActivity : Activity() {
             Check(AccessibilityBridge.connected.value, "Serviço de acessibilidade ativo", "Abrir") {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             },
-            Check(z.binderAlive, "Shizuku rodando (depuração sem fio)", "Abrir Shizuku") {
-                packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)?.let(::startActivity)
-                    ?: toast("Shizuku não instalado")
-            },
-            Check(z.permissionGranted, "Permissão do Shizuku", "Pedir") { graph.shizuku.requestPermission() },
-            Check(z.serviceBound, "Shell privilegiado conectado", "Reconectar") { graph.shizuku.requestPermission() },
             Check(pm.isIgnoringBatteryOptimizations(packageName), "Bateria \"Sem restrições\"", "Ajustar") {
                 startActivity(
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
@@ -177,13 +163,18 @@ class MainActivity : Activity() {
                 if (factory.hasWakeWordModel()) "Palavra de ativação: openWakeWord"
                 else "Palavra de ativação: fallback Vosk (treine o modelo em tools/wakeword)",
             ),
-            Check(null, "Desligue o comando de voz da própria câmera (Câmera > Configurações > Métodos de disparo)", "Abrir câmera") {
+            Check(
+                null,
+                "OBRIGATÓRIO: desligue o comando de voz da própria câmera (Câmera > Configurações > Métodos de disparo). " +
+                    "A câmera ouve os mesmos comandos e reagiria junto. Só dá para desligar fora de ligações.",
+                "Abrir câmera",
+            ) {
                 packageManager.getLaunchIntentForPackage(SamsungSelectors.CAMERA_PACKAGE)?.let(::startActivity)
             },
         )
     }
 
-    private suspend fun refresh() {
+    private fun refresh() {
         val rt = graph.runtime
         checklist.removeAllViews()
         for (c in checks()) checklist += checkRow(c)
@@ -195,19 +186,11 @@ class MainActivity : Activity() {
         val m = rt.machine.value
         liveText.text = buildString {
             appendLine("Escuta: ${if (running) "ativa" else "parada"}  ·  motor: ${rt.wakeEngine.value ?: "-"}")
-            appendLine("Estado: ${m.rec}  ·  câmera observada: ${m.observed}  ·  mic: ${m.mic}")
+            appendLine("Estado: ${m.rec}  ·  câmera observada: ${m.observed}")
             appendLine("Pico de áudio: ${a.peak}  ·  silenciado pelo sistema: ${a.silenced ?: "?"}  ·  janela: ${if (a.inCommandWindow) "aberta" else "-"}")
             append("Score openWakeWord: ${"%.2f".format(rt.wakeScore.value)}")
         }
         eventsText.text = rt.voiceEvents.value.joinToString("\n").ifEmpty { "(nenhum evento de voz ainda)" }
-
-        // appops via Shizuku é uma chamada entre processos: lê a cada ~3 s, não a cada tique.
-        if (tick++ % 6 == 0) {
-            val mode = withContext(Dispatchers.IO) { graph.micGate.currentMode() }
-            val pending = graph.micGate.hasPendingRestore()
-            micModeText.text = "appops RECORD_AUDIO da câmera: ${mode ?: "? (Shizuku indisponível)"}\n" +
-                "Restauração pendente: ${if (pending) "SIM" else "não"}"
-        }
 
         errorText.text = rt.lastError.value.orEmpty()
         errorText.visibility = if (rt.lastError.value != null) View.VISIBLE else View.GONE
@@ -226,13 +209,6 @@ class MainActivity : Activity() {
         }
         // Iniciado com a activity visível: exigência do Android 14+ para FGS de microfone.
         VoiceForegroundService.start(this)
-    }
-
-    private fun restoreNow() {
-        ui.launch {
-            val r = withContext(Dispatchers.IO) { graph.micGate.restore() }
-            toast(if (r.isSuccess) "Microfone da câmera restaurado" else "Falhou: ${r.exceptionOrNull()?.message}")
-        }
     }
 
     private fun dumpTreeSoon() {
@@ -306,9 +282,5 @@ class MainActivity : Activity() {
         if (c.action != null && c.ok != true) {
             addView(Button(context).apply { text = c.actionLabel; setOnClickListener { c.action.invoke() } })
         }
-    }
-
-    private companion object {
-        const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
     }
 }

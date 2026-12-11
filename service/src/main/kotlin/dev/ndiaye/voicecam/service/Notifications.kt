@@ -10,7 +10,6 @@ import android.content.Intent
 import dev.ndiaye.voicecam.domain.Problem
 import dev.ndiaye.voicecam.domain.ProblemReporter
 import dev.ndiaye.voicecam.domain.log.VcLog
-import kotlinx.coroutines.launch
 
 object Channels {
     const val LISTENING = "listening"
@@ -47,10 +46,8 @@ class NotificationProblemReporter(private val context: Context) : ProblemReporte
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(Channels.openAppIntent(context))
-        if (problem == Problem.CAMERA_MIC_STILL_MUTED) {
-            b.setOngoing(true).addAction(
-                Notification.Action.Builder(null, "Restaurar agora", ActionReceiver.pending(context, ActionReceiver.RESTORE_MIC)).build(),
-            )
+        if (problem == Problem.VOICE_SILENCED) {
+            b.setOngoing(true) // some sozinha quando a escuta volta a receber áudio
         } else {
             b.setAutoCancel(true).setTimeoutAfter(60_000)
         }
@@ -62,16 +59,13 @@ class NotificationProblemReporter(private val context: Context) : ProblemReporte
     }
 
     private fun texts(p: Problem): Pair<String, String> = when (p) {
-        Problem.CAMERA_MIC_STILL_MUTED -> "Microfone da câmera desativado" to
-            "O VoiceCam não conseguiu restaurar o microfone da câmera. Vídeos gravados agora sairão mudos. " +
-            "Reative o Shizuku e toque em \"Restaurar agora\"."
-        Problem.MIC_GATE_UNAVAILABLE -> "Shizuku parado" to
-            "A gravação não foi iniciada: sem o Shizuku não dá para liberar o microfone para os comandos. " +
-            "Inicie o Shizuku pela depuração sem fio."
+        Problem.VOICE_SILENCED -> "VoiceCam não está ouvindo" to
+            "O Android está bloqueando o microfone para o VoiceCam (outro app ou uma ligação está usando). " +
+            "Os comandos de voz não funcionam até isso acabar; use os botões da câmera."
         Problem.CAMERA_BUTTON_NOT_FOUND -> "Botão da câmera não encontrado" to
             "A câmera pode ter sido atualizada. Salve a árvore da câmera no diagnóstico e atualize os seletores."
         Problem.CAMERA_OPEN_TIMEOUT -> "A câmera não começou a gravar" to
-            "A gravação foi cancelada e o microfone da câmera, restaurado."
+            "A gravação foi cancelada. Tente de novo ou inicie pelo botão da câmera."
         Problem.RECORDING_TIME_LIMIT -> "Gravação parada pelo tempo limite" to
             "A gravação atingiu o tempo máximo configurado e foi encerrada."
     }
@@ -84,26 +78,12 @@ class NotificationProblemReporter(private val context: Context) : ProblemReporte
 /** Ações das notificações. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val graph = context.voiceCamGraph
         when (intent.action) {
-            RESTORE_MIC -> {
-                val pending = goAsync()
-                graph.appScope.launch {
-                    try {
-                        graph.micGate.restore()
-                            .onSuccess { graph.feedback.signal(dev.ndiaye.voicecam.domain.FeedbackKind.ACCEPTED) }
-                            .onFailure { graph.feedback.signal(dev.ndiaye.voicecam.domain.FeedbackKind.ERROR) }
-                    } finally {
-                        pending.finish()
-                    }
-                }
-            }
             STOP_SERVICE -> context.stopService(Intent(context, VoiceForegroundService::class.java))
         }
     }
 
     companion object {
-        const val RESTORE_MIC = "dev.ndiaye.voicecam.RESTORE_MIC"
         const val STOP_SERVICE = "dev.ndiaye.voicecam.STOP_SERVICE"
 
         fun pending(context: Context, action: String): PendingIntent = PendingIntent.getBroadcast(
@@ -115,8 +95,8 @@ class ActionReceiver : BroadcastReceiver() {
 }
 
 /**
- * Após reiniciar: o Android 14+ não deixa iniciar um Foreground Service de microfone a partir do boot,
- * e o Shizuku também para. O máximo possível é avisar o usuário para abrir o app.
+ * Após reiniciar: o Android 14+ não deixa iniciar um Foreground Service de microfone a partir do boot.
+ * O máximo possível é avisar o usuário para abrir o app.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -128,7 +108,7 @@ class BootReceiver : BroadcastReceiver() {
             Notification.Builder(context, Channels.PROBLEMS)
                 .setSmallIcon(R.drawable.ic_voicecam)
                 .setContentTitle("VoiceCam parado após reiniciar")
-                .setContentText("Inicie o Shizuku e abra o VoiceCam para voltar a ouvir os comandos.")
+                .setContentText("Abra o VoiceCam e toque em \"Iniciar escuta\" para voltar a ouvir os comandos.")
                 .setContentIntent(Channels.openAppIntent(context))
                 .setAutoCancel(true)
                 .build(),

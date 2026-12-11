@@ -16,6 +16,7 @@ import dev.ndiaye.voicecam.audio.VoiceStack
 import dev.ndiaye.voicecam.audio.oww.OpenWakeWordDetector
 import dev.ndiaye.voicecam.camera.samsung.AccessibilityBridge
 import dev.ndiaye.voicecam.domain.FeedbackKind
+import dev.ndiaye.voicecam.domain.Problem
 import dev.ndiaye.voicecam.domain.RecState
 import dev.ndiaye.voicecam.domain.log.VcLog
 import dev.ndiaye.voicecam.domain.machine.RecordingMachine
@@ -53,8 +54,6 @@ class VoiceForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         Channels.ensure(this)
-        // Recuperação de travamento mesmo que o startForeground falhe adiante.
-        graph.appScope.launch { graph.micGate.restoreIfPending() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -86,7 +85,6 @@ class VoiceForegroundService : Service() {
             scope = scope,
             camera = graph.cameraController,
             observer = graph.cameraObserver,
-            micGate = graph.micGate,
             feedback = graph.feedback,
             problems = graph.problems,
             clock = { SystemClock.elapsedRealtime() },
@@ -97,8 +95,8 @@ class VoiceForegroundService : Service() {
         c.start()
 
         scope.launch {
-            combine(c.state, AccessibilityBridge.connected, graph.shizuku.status) { s, a, z -> Triple(s, a, z) }
-                .collect { (s, _, _) ->
+            combine(c.state, AccessibilityBridge.connected) { s, _ -> s }
+                .collect { s ->
                     runtime.machine.value = s
                     getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
                 }
@@ -115,7 +113,15 @@ class VoiceForegroundService : Service() {
             stack = st
             runtime.wakeEngine.value = st.wakeEngine
             val pipeline = AudioPipeline(MicrophoneCapture(this@VoiceForegroundService), st.pipeline)
-            scope.launch { pipeline.level.collect { runtime.audio.value = it } }
+            scope.launch {
+                var wasSilenced = false
+                pipeline.level.collect { level ->
+                    runtime.audio.value = level
+                    val silenced = level.silenced == true
+                    if (silenced != wasSilenced) onSilencedChanged(silenced)
+                    wasSilenced = silenced
+                }
+            }
             val oww = st.wakeDetector as? OpenWakeWordDetector
 
             runCatching {
@@ -134,14 +140,32 @@ class VoiceForegroundService : Service() {
         VcLog.i(TAG, "escuta iniciada")
     }
 
+    /**
+     * Salvaguarda (ADR-009): o VoiceCam depende de o Android NÃO silenciá-lo enquanto a câmera grava.
+     * Se isso mudar (outra versão do Android ou da One UI), os comandos deixam de ser ouvidos; avisa na hora.
+     */
+    private fun onSilencedChanged(silenced: Boolean) {
+        if (silenced) {
+            VcLog.w(TAG, "o sistema está silenciando a escuta (isClientSilenced=true)")
+            graph.problems.report(Problem.VOICE_SILENCED)
+            graph.feedback.signal(FeedbackKind.ERROR)
+        } else {
+            VcLog.i(TAG, "escuta voltou a receber áudio")
+            graph.problems.clear(Problem.VOICE_SILENCED)
+        }
+    }
+
     private fun onVoice(out: PipelineOutput, c: RecordingController) {
         val runtime = graph.runtime
         when (out) {
             PipelineOutput.WakeDetected -> {
+                // No log (não só na tela): é por ele que se mede acerto e latência remotamente (E4).
+                VcLog.i(TAG, "palavra de ativação")
                 graph.feedback.signal(FeedbackKind.WAKE)
                 runtime.pushVoiceEvent("palavra de ativação")
             }
             is PipelineOutput.Command -> {
+                VcLog.i(TAG, "comando ${out.command}${if (runtime.testMode.value) " (modo de teste)" else ""}")
                 if (runtime.testMode.value) {
                     graph.feedback.signal(FeedbackKind.ACCEPTED)
                     runtime.pushVoiceEvent("comando ${out.command} (modo de teste: nada executado)")
@@ -162,7 +186,7 @@ class VoiceForegroundService : Service() {
         val job = audioJob
         controller = null
         graph.appScope.launch {
-            c?.shutdown() // restaura o microfone da câmera se a gravação estava em curso
+            c?.shutdown() // uma gravação em curso continua; o usuário a encerra na tela
             job?.cancelAndJoin()
             stack?.close()
             audioDispatcher.close()
@@ -175,12 +199,11 @@ class VoiceForegroundService : Service() {
         val s = graph.runtime.machine.value
         val warnings = buildList {
             if (!AccessibilityBridge.connected.value) add("acessibilidade desativada")
-            if (!graph.shizuku.status.value.ready) add("Shizuku parado")
         }
         val title = when (s.rec) {
             RecState.IDLE -> "Ouvindo comandos"
             RecState.OPENING_CAMERA -> "Abrindo a câmera…"
-            RecState.RECORDING -> "Gravando (vídeo sem áudio)"
+            RecState.RECORDING -> "Gravando"
             RecState.PAUSED -> "Gravação pausada"
             RecState.SAVING -> "Salvando o vídeo…"
         }
